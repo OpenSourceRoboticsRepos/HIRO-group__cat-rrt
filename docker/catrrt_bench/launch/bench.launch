@@ -1,0 +1,26 @@
+<launch>
+  <arg name="planners" default="ContactTRRTDuo:FieldAlign,RRTstar:FieldMagnitude,BITstar:FieldMagnitude"/>
+  <arg name="scene" default="3"/>
+  <arg name="trials" default="3"/>
+  <arg name="time" default="60"/>
+  <arg name="csv" default="/tmp/catrrt_bench.csv"/>
+  <arg name="arm_id" default="panda" />
+  <env name="ROSCONSOLE_CONFIG_FILE" value="$(find tacbot)/config/rosconsole.conf"/>
+  <!-- same parameters as src/tacbot/launch/generate_contact_plan.launch -->
+  <include file="$(find panda_moveit_config)/launch/planning_context.launch">
+    <arg name="load_robot_description" value="true"/>
+  </include>
+  <param name="planning_plugin" value="ompl_interface/OMPLPlanner" />
+  <param name="request_adapters" value="default_planner_request_adapters/AddTimeParameterization" />
+  <param name="start_state_max_bounds_error" value="0.1" />
+  <param name="jiggle_fraction" value="0.05" />
+  <rosparam command="load" file="$(find panda_moveit_config)/config/ompl_planning.yaml" subst_value="true"/>
+  <rosparam command="load" file="$(find panda_moveit_config)/config/kinematics.yaml" subst_value="true"/>
+  <node name="catrrt_bench" pkg="catrrt_bench" type="catrrt_bench" output="screen" required="true">
+    <param name="planners" value="$(arg planners)"/>
+    <param name="scene" value="$(arg scene)"/>
+    <param name="trials" value="$(arg trials)"/>
+    <param name="time" value="$(arg time)"/>
+    <param name="csv" value="$(arg csv)"/>
+  </node>
+</launch>

@@ -1,0 +1,44 @@
+# CAT-RRT (IROS 2023) -- experimental "paper-era planner" variant (OMPL fork).
+#
+# The submodule pin of the authors' OMPL fork (053f65c, 2023-09-30) runs
+# ContactTRRT with perLinkTransitionTestJnt, introduced on 2023-06-27
+# ("reviving contacttrrt ..."), i.e. after the IROS 2023 submission. Up to
+# a16f20ab (2023-05-19) the planner used perLinkTransitionTestCart with
+# different threshold rules. This image swaps ONLY ContactTRRT.{h,cpp} back to
+# a16f20ab (the rest of OMPL and tacbot stay at the pinned versions, because
+# tacbot needs newer OMPL headers) and rebuilds OMPL, tacbot and the benchmark.
+#
+# Build (on top of the default image):
+#   docker build -t osrr/hiro-group__cat-rrt:demo .
+#   docker build -f docker/Dockerfile.paper2023 -t osrr/hiro-group__cat-rrt:paper2023 .
+# Run (same options as the default demo):
+#   docker run --rm --cpus=3 -e NVIDIA_VISIBLE_DEVICES=void \
+#       -e ROS_MASTER_URI=http://localhost:11674 -e BASE_TRIALS=0 \
+#       -v $PWD/results:/results osrr/hiro-group__cat-rrt:paper2023
+FROM osrr/hiro-group__cat-rrt:demo
+
+ARG JOBS=3
+ARG CONTACTTRRT_REF=a16f20ab
+# NEGATE_JNT_COST=1 (use with CONTACTTRRT_REF=053f65c6, the pinned version):
+# per-link cost C = -(v . d) as in the paper's Eq. 4, instead of +(v . d) that
+# tacbot's obstacleFieldCartesian returns and perLinkTransitionTestJnt uses.
+ARG NEGATE_JNT_COST=0
+RUN git clone https://github.com/nataliya-dev/ompl.git /opt/ompl_src \
+ && cd /opt/ompl_src && git checkout 053f65c6fee977765bfb47907ace04cfe3708119 \
+ && git fetch origin ${CONTACTTRRT_REF} 2>/dev/null; cd /opt/ompl_src \
+ && git checkout ${CONTACTTRRT_REF} -- src/ompl/geometric/planners/rrt/ContactTRRT.h \
+      src/ompl/geometric/planners/rrt/src/ContactTRRT.cpp \
+ && if [ "${NEGATE_JNT_COST}" = 1 ]; then sed -i '/perLinkTransitionTestJnt(Motion/,/^}/ s/double cost = vfield\[i\];/double cost = -vfield[i];/' \
+      src/ompl/geometric/planners/rrt/src/ContactTRRT.cpp \
+      && grep -n "double cost = -vfield" src/ompl/geometric/planners/rrt/src/ContactTRRT.cpp; fi \
+ && grep -n "bool is_valid = perLink" src/ompl/geometric/planners/rrt/src/ContactTRRT.cpp \
+ && mkdir build && cd build \
+ && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local \
+      -DOMPL_BUILD_DEMOS=OFF -DOMPL_BUILD_TESTS=OFF -DOMPL_BUILD_PYBINDINGS=OFF \
+      -DOMPL_BUILD_PYTESTS=OFF -DOMPL_REGISTRATION=OFF \
+ && make -j${JOBS} && make install && ldconfig && rm -rf /opt/ompl_src
+
+# ContactTRRT.h changed (members), so rebuild everything that includes it.
+RUN cd /ws && export LIBRARY_PATH=/opt/ros/noetic/lib && . /opt/ros/noetic/setup.sh \
+ && catkin clean -y tacbot catrrt_bench \
+ && catkin build -j${JOBS} -p1 --no-status catrrt_bench
